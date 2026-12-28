@@ -8,7 +8,7 @@ const FILES = [
   'games.js', 'sound.js', 'chess-engine.js', 'janggi-engine.js', 'go-engine.js', 'omok-engine.js', 'othello-engine.js', 'ai-worker.js',
   'manifest.webmanifest', 'privacy.html', '.nojekyll', 'icons',
 ];
-const EXTRA = { _site: ['store'] }; // 사이트에는 매니페스트 스크린샷용 store 폴더도 포함
+const EXTRA = { _site: ['store/screenshots'] }; // 사이트에는 매니페스트용 스크린샷만 포함 (등록 안내 문서는 올리지 않음)
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });

@@ -672,15 +672,57 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  /* 백업 파일 검사: 정해진 이름·숫자만 남기고 나머지는 버림 (화면에 그대로 끼워 넣는 글자가 섞이지 않게) */
+  function cleanBackup(data) {
+    const VIDS = VARIANTS.map((v) => v.id), DIDS = DIFFICULTIES.map((d) => d.id);
+    const DATE = /^\d{4}-\d{2}-\d{2}$/;
+    const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : 0);
+    const isCombo = (k) => typeof k === 'string' && VIDS.some((v) => DIDS.some((d) => k === comboKey(v, d)));
+    // 숫자·참거짓·null과 그것들로 된 배열·객체만 통과
+    const onlyNums = (x, depth = 0) => {
+      if (depth > 6) return false;
+      if (x === null || typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x))) return true;
+      if (Array.isArray(x)) return x.every((y) => onlyNums(y, depth + 1));
+      if (typeof x === 'object') return Object.keys(x).every((k) => /^[a-zA-Z]{1,20}$/.test(k) && onlyNums(x[k], depth + 1));
+      return false;
+    };
+    const r = data.records || {}, rec = { completed: [], best: {}, started: {}, daily: {}, failed: num(r.failed) };
+    for (const e of Array.isArray(r.completed) ? r.completed.slice(0, 500) : []) {
+      if (!e || !VIDS.includes(e.variant) || !DIDS.includes(e.difficulty)) continue;
+      rec.completed.push({ variant: e.variant, difficulty: e.difficulty, time: num(e.time), mistakes: num(e.mistakes), hints: num(e.hints), daily: DATE.test(e.daily) ? e.daily : null, date: num(e.date) });
+    }
+    for (const k of ['best', 'started']) for (const [key, v] of Object.entries(r[k] || {})) if (isCombo(key)) rec[k][key] = num(v);
+    for (const [key, v] of Object.entries(r.daily || {})) if (DATE.test(key)) rec.daily[key] = num(v);
+    const sv = {};
+    for (const [key, g] of Object.entries(data.saves || {})) {
+      if (!g || !g.puzzle || !(isCombo(key) || (/^daily-\d{4}-\d{2}-\d{2}$/.test(key)))) continue;
+      const { variant, difficulty, ...pz } = g.puzzle;
+      if (!VIDS.includes(variant) || !DIDS.includes(difficulty) || !onlyNums(pz)) continue;
+      const { key: _k, puzzle: _p, daily, ...rest } = g;
+      if (!onlyNums(rest)) continue;
+      sv[key] = Object.assign({}, rest, { key, daily: DATE.test(daily) ? daily : null, puzzle: Object.assign({ variant, difficulty }, pz) });
+    }
+    const st = {}, ds = data.settings || {};
+    if (I18N[ds.lang]) st.lang = ds.lang;
+    if (['auto', 'light', 'dark'].includes(ds.theme)) st.theme = ds.theme;
+    if (VIDS.includes(ds.variant)) st.variant = ds.variant;
+    if (DIDS.includes(ds.difficulty)) st.difficulty = ds.difficulty;
+    if (typeof ds.lastKey === 'string' && sv[ds.lastKey]) st.lastKey = ds.lastKey;
+    for (const k of ['sound', 'simpleColors', 'mistakeLimit', 'showMistakes', 'highlightSame', 'highlightPeers', 'autoClean']) if (typeof ds[k] === 'boolean') st[k] = ds[k];
+    return { records: rec, saves: sv, settings: st };
+  }
+
   function importData(file) {
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const data = JSON.parse(reader.result);
         if (data.app !== 'sudoku-playground') throw new Error();
-        records = Object.assign({ completed: [], best: {}, started: {}, daily: {} }, data.records);
-        saves = data.saves || {};
-        Object.assign(settings, data.settings || {});
+        // 남이 만든 파일에 숨은 코드가 들어 있어도 실행되지 않게, 알려진 값만 골라서 받음
+        const clean = cleanBackup(data);
+        records = clean.records;
+        saves = clean.saves;
+        Object.assign(settings, clean.settings);
         saveRecords(); store.set(KEYS.saves, saves); saveSettings();
         toast(t('imported'));
         $('dlg').close();
